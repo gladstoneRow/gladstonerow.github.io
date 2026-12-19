@@ -3,8 +3,25 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'none'; object-src 'none'; connect-src 'none'; frame-src 'none'; base-uri 'none'; style-src 'self' file:; font-src 'self' file:; img-src 'self' file:; form-action https://submit-form.com">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none';
+    base-uri 'none';
+    object-src 'none';
+    frame-src 'none';
+    script-src 'sha256-ncN3GiMXXUNS5+4lYiHaTmEmdKZkqNRyoFhUZpR8Bco=' 'sha256-++RRFw1nW0tOFKiGc+EUAUYKAiiQnqJdIwWVQJaHQ/k=' https://www.googletagmanager.com https://tagmanager.google.com;
+    connect-src https://submit-form.com https://www.googletagmanager.com https://*.google-analytics.com https://*.google.com;
+    style-src 'self' file: https://www.googletagmanager.com https://tagmanager.google.com https://fonts.googleapis.com;
+    font-src 'self' file: https://fonts.gstatic.com data:;
+    img-src 'self' file: https://www.googletagmanager.com https://*.google-analytics.com https://ssl.gstatic.com https://www.gstatic.com;
+    form-action https://submit-form.com">
   <meta name="referrer" content="no-referrer">
+  <!-- Google Tag Manager -->
+  <script async src="https://www.googletagmanager.com/gtm.js?id=GTM-PS9KGNGM"></script>
+  <script>
+    window.dataLayer = window.dataLayer || [];
+    function gtag(){dataLayer.push(arguments);}
+    gtag('js', new Date());
+  </script>
+  <!-- End Google Tag Manager -->
   <title>Gladstone Row | Real Estate &amp; Development in South Texas</title>
   <meta name="description" content="Residential real estate and development in the Rio Grande Valley. Explore flexible housing, casitas and property development opportunities.">
   <meta name="theme-color" content="#342538">
@@ -253,6 +270,7 @@
             <button class="request button layout-invest" type="submit" name="inquiry" value="Twin Key / Lot study · Invest">Send inquiry<span aria-hidden="true">→</span></button>
             <button class="request button layout-develop" type="submit" name="inquiry" value="Crossroads Construction Co. / Lot study · Develop">Send inquiry<span aria-hidden="true">→</span></button>
           </div>
+          <p id="inquiry-status" role="status" aria-atomic="true"></p>
         </form>
       </div>
     </div>
@@ -265,5 +283,98 @@
     <a href="https://farodigitalstudio.com/" rel="noopener noreferrer">Powered by Faro</a>
   </div>
 </footer>
+<script>
+(() => {
+  const form = document.querySelector('.contact-panel form');
+  const status = document.getElementById('inquiry-status');
+  const routes = new Map([
+    ['general',        ['gladstone_row', 'general']],
+    ['property',       ['gladstone_row', 'property']],
+    ['partnership',    ['gladstone_row', 'partnership']],
+    ['planning',       ['twin_key', 'planning']],
+    ['construction',   ['crossroads', 'construction']],
+    ['layout-live',    ['twin_key', 'lot_study', 'live']],
+    ['layout-travel',  ['twin_key', 'lot_study', 'travel']],
+    ['layout-invest',  ['twin_key', 'lot_study', 'invest']],
+    ['layout-develop', ['crossroads', 'lot_study', 'develop']]
+  ]);
+  const current = () => routes.get(document.querySelector('.route:target')?.id) || routes.get('general');
+
+  // Push only predefined categories. Clear unused values between GTM events.
+  function track(event, [company, inquiry_type, lot_scenario]) {
+    try {
+      window.dataLayer.push({event, company, inquiry_type, lot_scenario});
+    } catch {
+      // A blocked or unavailable analytics service must never interrupt an inquiry.
+    }
+  }
+
+  document.querySelector('.modes').addEventListener('change', ({target}) => {
+    const layout = routes.get('layout-' + target.value);
+    if (layout) track('lot_select', layout);
+  });
+  document.addEventListener('click', e => {
+    const link = e.target.closest('a');
+    if (!link || e.defaultPrevented) return;
+    if (link.matches('.company-site')) {
+      track('company_click', [link.closest('.twin-key') ? 'twin_key' : 'crossroads']);
+    } else if (link.matches('.email')) {
+      track('email_click', ['gladstone_row']);
+    } else {
+      const route = link.hash === '#contact' ? 'general' : link.hash.slice(1);
+      if (routes.has(route)) track('inquiry_select', routes.get(route));
+    }
+  });
+
+  let started = false;
+  form.addEventListener('input', () => {
+    status.textContent = '';
+    if (!started) track('inquiry_start', current());
+    started = true;
+  });
+
+  // Keep the original HTML POST available without JavaScript or fetch support.
+  if (!/^https?:$/.test(location.protocol) || !window.fetch || !window.AbortController ||
+      !window.FormData || !Object.fromEntries || !window.SubmitEvent) return;
+  const controls = form.querySelectorAll('input, select, textarea, button[name="inquiry"]');
+  let sending = false;
+  form.addEventListener('submit', async e => {
+    if (sending) return e.preventDefault();
+    if (e.defaultPrevented || e.submitter?.name !== 'inquiry') return;
+    const route = current();
+    const fields = Object.fromEntries(new FormData(form));
+    fields.inquiry = e.submitter.value;
+    const controller = new AbortController();
+    e.preventDefault();
+    sending = true;
+    controls.forEach(field => field.disabled = true);
+    status.textContent = 'Sending…';
+    const timer = setTimeout(() => controller.abort(), 15000);
+    try {
+      const response = await fetch(form.action, {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json', 'Accept': 'application/json'},
+        body: JSON.stringify(fields),
+        signal: controller.signal,
+        redirect: 'error'
+      });
+      if (!response.ok || !response.headers.get('content-type')?.includes('application/json')) {
+        throw new Error('Unconfirmed response');
+      }
+      form.reset();
+      started = false;
+      status.textContent = 'Thank you. Your inquiry has been sent.';
+      track('generate_lead', route);
+    } catch {
+      status.textContent = 'We couldn’t confirm delivery. Your details are still here. Please try again or email us.';
+      track('inquiry_error', route);
+    } finally {
+      clearTimeout(timer);
+      controls.forEach(field => field.disabled = false);
+      sending = false;
+    }
+  });
+})();
+</script>
 </body>
 </html>
